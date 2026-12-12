@@ -1,0 +1,58 @@
+name: Validate plugin install ref
+on:
+  push:
+    branches: [codex/validate-plugin-install-ref]
+permissions:
+  contents: read
+concurrency:
+  group: validate-plugin-install-ref
+  cancel-in-progress: true
+env:
+  GOEXPERIMENT: greenteagc
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - name: Verify plugin regression
+        run: bash validation/plugin-ref.sh
+      - name: Build
+        run: go build -race ./... > build.log 2>&1 || { cat build.log; exit 1; }
+      - name: Full test suite
+        run: go test -race -failfast ./... > suite.log 2>&1 || { cat suite.log; exit 1; }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: plugin-ref-${{ matrix.os }}
+          path: '*.log'
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a
+        env:
+          GOEXPERIMENT: ''
+        with:
+          args: --config=.golangci.yml --timeout=10m ./...
+          version: v2.15.0
+          install-mode: goinstall
+      - name: Check log capitalization
+        run: bash scripts/check_log_capitalization.sh
