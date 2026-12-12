@@ -1,0 +1,42 @@
+name: Check Windows failures on upstream base
+on:
+  push:
+    branches: [codex/validate-plugin-ref-windows-base]
+permissions:
+  contents: read
+env:
+  GOEXPERIMENT: greenteagc
+jobs:
+  windows-base:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: charmbracelet/crush
+          ref: 566aef0689e6a0395a93372d53822a6248275d67
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - name: Reproduce the three Windows failures
+        run: |
+          git rev-parse HEAD
+          git diff --exit-code
+          set +e
+          go test -race ./internal/agent/tools -run '^(TestListDirectoryTreeLabelsWithShownPath|TestGlobFilesScopedPrefixMatchesUnscoped|TestLsSymlinkOutsideWorkingDirAsksPermission)$' -count=1 > windows-base.log 2>&1
+          status=$?
+          set -e
+          cat windows-base.log
+          test "$status" -ne 0
+          for name in TestListDirectoryTreeLabelsWithShownPath TestGlobFilesScopedPrefixMatchesUnscoped TestLsSymlinkOutsideWorkingDirAsksPermission; do
+            grep -Fq -- "--- FAIL: $name " windows-base.log
+          done
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: windows-upstream-baseline
+          path: windows-base.log
